@@ -38,5 +38,17 @@ namespace YGOSharp.Network
                 Send(writer);
             }
         }
+
+        // ygo-llm-arena: without this, Send(msg, (byte)x) binds to the int overload and sends 4 bytes; Multirole
+        // requires the exact size for HandResult, TpResult and RematchResponse and silently drops the packet.
+        public void Send(CtosMessage message, byte value)
+        {
+            using (BinaryWriter writer = new BinaryWriter(new MemoryStream()))
+            {
+                writer.Write((byte)message);
+                writer.Write(value);
+                Send(writer);
+            }
+        }
     }
 }

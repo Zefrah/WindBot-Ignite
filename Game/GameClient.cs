@@ -51,6 +51,7 @@ namespace WindBot.Game
 
         private void OnConnected()
         {
+            if (ArenaRoom.OnConnected(this)) return; // ygo-llm-arena: Multirole create/join (Game/ArenaRoom.cs)
             BinaryWriter packet = GamePacketFactory.Create(CtosMessage.PlayerInfo);
             packet.WriteUnicode(Username, 20);
             Connection.Send(packet);
@@ -96,6 +97,7 @@ namespace WindBot.Game
 
         private void OnPacketReceived(BinaryReader reader)
         {
+            if (ArenaRoom.OnPacket(this, reader)) return; // ygo-llm-arena: events, rematch answer
             _behavior.OnPacket(reader);
         }
     }
