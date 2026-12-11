@@ -32,7 +32,8 @@ namespace WindBot.Game
     ///
     /// Hidden information: the snapshot is built from the asking player's view. The opponent's hand is a count,
     /// face-down opponent cards have code 0, deck contents/order never appear. Option cards keep the packet's own code
-    /// (the engine already sends 0 for what this player may not see; revealed cards show). Where the engine answers and no choice exists, the bot answers locally (source "forced",
+    /// (revealed cards show); an opponent code 0 is filled from the tracked field only where the place is public
+    /// (graveyard, face-up field or banished), because selection lists send 0 even for public opponent cards. Where the engine answers and no choice exists, the bot answers locally (source "forced",
     /// reported via /events and as ARENA decision event).
     /// ARENA stdout events added: {"event":"decision","duel","seq","type","source":"brain|forced|fallback"},
     /// parse_warn (packet had unread bytes: layout differs from the stock handler), llm_error.
@@ -1372,9 +1373,17 @@ namespace WindBot.Game
                     if (con == 0 && code == 0) code = known.Id;
                 }
             }
-            // Opponent entries keep the packet's own code: the engine/server already sends 0 for what this player may not
-            // see, and a revealed card (Trap Dustshoot, an excavated card) must show its code. The board snapshot
-            // (ClientRef) keeps masking by itself.
+            // Opponent entries keep the packet's own code where it has one (a revealed card: Trap Dustshoot, an excavated
+            // card). Selection lists send 0 for every opponent card, even public ones (Monster Reborn targets in their
+            // graveyard, attack targets), so a 0 is filled from the tracked field when that place is public to this
+            // player: graveyard, or face-up on the field / banished. Hand, deck and face-down cards stay 0.
+            if (con != 0 && code == 0)
+            {
+                ClientCard known = Lookup(con, loc, seq); // display data only, never used to build a reply
+                if (known != null && known.Id > 0 && PublicToMe(loc, known.Position))
+                    code = known.Id;
+            }
+            // The board snapshot (ClientRef) keeps masking by itself.
             return D("code", code, "controller", con == 0 ? "self" : "opponent", "zone", zone, "sequence", seq,
                 "position", IsFieldZone(zone) ? PosName(pos) : null);
         }
