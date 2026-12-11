@@ -16,7 +16,7 @@ namespace WindBot.Game
     ///   BrainUrl=http://127.0.0.1:4100   brain base URL, empty = add-on off
     ///   PlayerId=id                      who this bot is for the brain (default: Name)
     ///   MatchId=id                       match id for the logs (default: Notes)
-    ///   BrainTimeout=s                   /decide timeout in seconds, default 180
+    ///   BrainTimeout=s                   /decide timeout in seconds, default 420 (brain budget DECIDE_BUDGET_MS 400 s + margin)
     ///
     /// Hook: GameBehavior.OnPacket calls OnPacket() first. For a decision message this class parses the packet ITSELF
     /// (same layouts as the stock handlers in GameBehavior.cs), builds the DecisionRequest of
@@ -53,6 +53,7 @@ namespace WindBot.Game
         private string _decisionType;
         private byte[] _raw;     // the packet being handled, kept for the guard's structural default
         private readonly ArenaGuard _guard;
+        private Deck _deck;      // this bot's own deck (codes), set by GameBehavior; sent with duel_start
 
         private class Pending
         {
@@ -93,7 +94,7 @@ namespace WindBot.Game
                 return null;
             string name = Config.GetString("Name", "WindBot");
             return new LlmGameAI(connection, duel,
-                new BrainClient(url, Config.GetInt("BrainTimeout", 180)),
+                new BrainClient(url, Config.GetInt("BrainTimeout", 420)),
                 Config.GetString("MatchId", Config.GetString("Notes", "")),
                 Config.GetString("PlayerId", name));
         }
@@ -975,7 +976,7 @@ namespace WindBot.Game
                     }
                     break;
                 case GameMessage.Start:
-                    SendEvent("duel_start", D("first", (r.ReadByte() & 0xF) == 0));
+                    SendEvent("duel_start", D("first", (r.ReadByte() & 0xF) == 0, "deck", DeckPayload()));
                     break;
                 case GameMessage.Retry:
                     _guard.OnRetry("msg_retry"); // sends the /events retry itself; the re-sent select gets the default
@@ -1330,6 +1331,20 @@ namespace WindBot.Game
             for (int i = 0; i < values.Length; i++)
                 Array.Copy(BitConverter.GetBytes(values[i]), 0, bytes, i * 4, 4);
             return bytes;
+        }
+
+        /// <summary>Called by GameBehavior once this bot's deck is loaded (the deck it registers with the server).</summary>
+        public void SetDeck(Deck deck)
+        {
+            _deck = deck;
+        }
+
+        /// <summary>This player's own deck as card codes ({main, extra, side}); null (omitted) when unknown. Never the opponent's.</summary>
+        private Dictionary<string, object> DeckPayload()
+        {
+            if (_deck == null)
+                return null;
+            return D("main", new List<int>(_deck.Cards), "extra", new List<int>(_deck.ExtraCards), "side", new List<int>(_deck.SideCards));
         }
 
         /// <summary>Dictionary from alternating key/value arguments; null values are left out.</summary>

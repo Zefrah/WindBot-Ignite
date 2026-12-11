@@ -74,6 +74,7 @@ namespace WindBot.Game
             _ai = new GameAI(_duel, Game.Dialog, Game.Chat, Game.Log, Program.AssetPath);
             _ai.Executor = DecksManager.Instantiate(_ai, _duel, Game.Deck);
             Deck = Deck.Load(_ai.Executor.Deck);
+            if (_llm != null) _llm.SetDeck(Deck); // ygo-llm-arena: own decklist goes into the duel_start event
 
             _select_hint = 0;
         }
