@@ -18,6 +18,7 @@ namespace WindBot.Game
         public Deck Deck { get; private set; }
 
         private GameAI _ai;
+        private LlmGameAI _llm; // ygo-llm-arena: null without BrainUrl = stock bot
 
         private IDictionary<StocMessage, Action<BinaryReader>> _packets;
         private IDictionary<GameMessage, Action<BinaryReader>> _messages;
@@ -68,6 +69,7 @@ namespace WindBot.Game
 
             _room = new Room();
             _duel = new Duel();
+            _llm = LlmGameAI.Create(Connection, _duel);
 
             _ai = new GameAI(_duel, Game.Dialog, Game.Chat, Game.Log, Program.AssetPath);
             _ai.Executor = DecksManager.Instantiate(_ai, _duel, Game.Deck);
@@ -83,6 +85,8 @@ namespace WindBot.Game
 
         public void OnPacket(BinaryReader packet)
         {
+            if (_llm != null && _llm.OnPacket(packet)) return; // ygo-llm-arena: brain answered this decision (Game/LlmGameAI.cs)
+            try { // ygo-llm-arena: with BrainUrl an exception in a stock handler is fatal (Game/ArenaGuard.cs)
             StocMessage id = (StocMessage)packet.ReadByte();
             if (id == StocMessage.GameMsg)
             {
@@ -94,6 +98,7 @@ namespace WindBot.Game
             }
             if (_packets.ContainsKey(id))
                 _packets[id](packet);
+            } catch (Exception ex) { if (_llm == null) throw; _llm.OnStockError(ex); }
         }
 
         private void RegisterPackets()

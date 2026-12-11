@@ -100,7 +100,10 @@
     <Compile Include="Game\AI\Decks\ZoodiacExecutor.cs" />
     <Compile Include="Game\AI\Decks\ZexalWeaponsExecutor.cs" />
     <Compile Include="Game\GameBehavior.cs" />
+    <Compile Include="Game\ArenaGuard.cs" />
     <Compile Include="Game\ArenaRoom.cs" />
+    <Compile Include="Game\BrainClient.cs" />
+    <Compile Include="Game\LlmGameAI.cs" />
     <Compile Include="Game\GameClient.cs" />
     <Compile Include="Game\GamePacketFactory.cs" />
     <Compile Include="Game\Room.cs" />

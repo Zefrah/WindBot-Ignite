@@ -134,7 +134,8 @@ namespace WindBot.Game
                         }
                     case (uint)Query.Race:
                         {
-                            Race = packet.ReadInt32();
+                            // ygo-llm-arena: core 11 sends race as u64 (size 12); upstream read 4 bytes and desynced
+                            Race = size >= 12 ? (int)packet.ReadInt64() : packet.ReadInt32();
                             break;
                         }
                     case (uint)Query.Attack:

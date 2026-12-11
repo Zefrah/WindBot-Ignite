@@ -172,7 +172,8 @@ namespace WindBot.Game
                             string failure = reason == 5 ? "wrong_response" : reason == 6 ? "engine_crash" : null;
                             Emit("duel_end", "\"duel\":" + _duels + ",\"result\":"
                                 + Json(local == 2 ? "draw" : local == 0 ? "win" : "lose") + ",\"reason\":" + reason
-                                + (failure != null ? ",\"failure\":" + Json(failure) : ""));
+                                + (failure != null ? ",\"failure\":" + Json(failure) : "")
+                                + (ArenaGuard.Active ? ",\"fallbacks\":" + ArenaGuard.Fallbacks : "")); // see ArenaGuard
                         }
                         break;
                 }
