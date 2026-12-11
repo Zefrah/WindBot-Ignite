@@ -73,7 +73,7 @@ namespace WindBot.Game
 
             _ai = new GameAI(_duel, Game.Dialog, Game.Chat, Game.Log, Program.AssetPath);
             _ai.Executor = DecksManager.Instantiate(_ai, _duel, Game.Deck);
-            Deck = Deck.Load(_ai.Executor.Deck);
+            Deck = ArenaDeck.Load(_ai.Executor.Deck); // ygo-llm-arena: DeckFile= + ARENA deck event (Game/ArenaDeck.cs)
             if (_llm != null) _llm.SetDeck(Deck); // ygo-llm-arena: own decklist goes into the duel_start event
 
             _select_hint = 0;
@@ -226,6 +226,7 @@ namespace WindBot.Game
 
         private void OnChangeSide(BinaryReader packet)
         {
+            ArenaDeck.Sided(Deck); // ygo-llm-arena: side-deck phase reached, list reported (Game/ArenaDeck.cs)
             BinaryWriter deck = GamePacketFactory.Create(CtosMessage.UpdateDeck);
             deck.Write(Deck.Cards.Count + Deck.ExtraCards.Count);
             deck.Write(Deck.SideCards.Count);

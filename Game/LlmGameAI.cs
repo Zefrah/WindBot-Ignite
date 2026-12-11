@@ -47,6 +47,7 @@ namespace WindBot.Game
         private readonly Random _rand = new Random();
         private int _finished;   // duels completed in this match
         private int _seq;        // decisions in the current duel
+        private int _chainLink;  // chain links announced since the last MSG_CHAIN_END
         private long _hint;      // last MSG_HINT select hint
         private bool _deciding;  // the packet being handled is a decision (guard answers when handling fails)
         private bool _asked;     // the guard knows about the decision of this packet
@@ -1013,8 +1014,12 @@ namespace WindBot.Game
                     break;
                 case GameMessage.NewPhase:
                     _hint = 0;
-                    SendEvent("phase", D("phase", ((DuelPhase)r.ReadInt16()).ToString()));
-                    break;
+                    {
+                        string phaseName = ((DuelPhase)r.ReadInt16()).ToString();
+                        SendEvent("phase", D("phase", phaseName));
+                        EmitBoard(phaseName, false); // the stock handler has not stored the new phase yet
+                        break;
+                    }
                 case GameMessage.Damage:
                     SendEvent("damage", D("player", Side(Local(r.ReadByte())), "amount", r.ReadInt32()));
                     break;
@@ -1032,11 +1037,13 @@ namespace WindBot.Game
                         int code = r.ReadInt32();
                         Loc src = ReadLoc(r);
                         Loc to = ReadLoc(r);
+                        long reasonBits = Remaining(r) >= 4 ? (uint)r.ReadInt32() : 0;
                         bool visible = src.Con == 0 || to.Con == 0 || PublicToMe(to.Where, to.Pos);
                         SendEvent("move", D("code", visible ? code : 0,
                             "from", D("controller", Side(src.Con), "zone", ZoneOf(src.Where, src.Seq), "sequence", src.Seq),
                             "to", D("controller", Side(to.Con), "zone", ZoneOf(to.Where, to.Seq), "sequence", to.Seq,
-                                "position", PosName(to.Pos))));
+                                "position", PosName(to.Pos)),
+                            "reason", ReasonNames(reasonBits)));
                         break;
                     }
                 case GameMessage.PosChange:
@@ -1070,12 +1077,78 @@ namespace WindBot.Game
                         int code = r.ReadInt32();
                         Loc l = ReadLoc(r);
                         int by = Local(r.ReadByte());
+                        // after the triggering player: location(1) sequence(4) description(8, older cores 4) chain count(4).
+                        // description = (card code << 20) | string index in this core
+                        long? desc = null;
+                        int link = ++_chainLink;
+                        long rest = Remaining(r);
+                        if (rest == 17 || rest == 13)
+                        {
+                            r.ReadByte();
+                            r.ReadInt32();
+                            desc = rest == 17 ? r.ReadInt64() : r.ReadUInt32();
+                            int count = r.ReadInt32();
+                            if (count > 0)
+                                link = count;
+                        }
+                        _chainLink = link;
                         SendEvent("chaining", D("code", code, "controller", Side(l.Con), "zone", ZoneOf(l.Where, l.Seq),
-                            "sequence", l.Seq, "chainPlayer", Side(by)));
+                            "sequence", l.Seq, "chainPlayer", Side(by), "desc", desc, "chainLink", link));
                         break;
                     }
+                case GameMessage.ChainSolving:
+                    SendEvent("chain_solving", D("chainLink", (int)r.ReadByte()));
+                    break;
+                case GameMessage.ChainSolved:
+                    SendEvent("chain_solved", D("chainLink", (int)r.ReadByte()));
+                    break;
                 case GameMessage.ChainEnd:
                     SendEvent("chain_end", D());
+                    _chainLink = 0;
+                    EmitBoard(null, true);
+                    break;
+                case GameMessage.BecomeTarget:
+                    {
+                        int count = r.ReadInt32();
+                        List<object> targets = new List<object>();
+                        for (int i = 0; i < count && Remaining(r) >= 10; i++)
+                        {
+                            Loc t = ReadLoc(r);
+                            ClientCard known = Lookup(t.Con, t.Where, t.Seq);
+                            string zone = ZoneOf(t.Where, t.Seq);
+                            bool shown = known != null && (t.Con == 0 || zone == "grave" || (IsFieldZone(zone) && known.IsFaceup()));
+                            targets.Add(D("controller", Side(t.Con), "zone", zone, "sequence", t.Seq, "code", shown ? known.Id : 0));
+                        }
+                        SendEvent("target", D("targets", targets, "chainLink", _chainLink > 0 ? (object)_chainLink : null));
+                        break;
+                    }
+                case GameMessage.ConfirmCards:
+                    {
+                        // player(1) [skip_panel(1) in newer cores] count(4), then code(4) controller(1) location(1) sequence(4) each
+                        int to = Local(r.ReadByte());
+                        long rest = Remaining(r);
+                        if (rest % 10 == 5)
+                            r.ReadByte();
+                        int count = r.ReadInt32();
+                        List<object> cards = new List<object>();
+                        for (int i = 0; i < count && Remaining(r) >= 10; i++)
+                        {
+                            int code = r.ReadInt32();
+                            int con = Local(r.ReadByte());
+                            int where = r.ReadByte();
+                            int seq = r.ReadInt32();
+                            if ((where & 0x7f) == 0x01)
+                                continue; // a private look at a deck is not a public reveal
+                            cards.Add(D("code", code, "controller", Side(con), "zone", ZoneOf(where, seq), "sequence", seq));
+                        }
+                        if (cards.Count > 0)
+                            SendEvent("confirm", D("to", Side(to), "cards", cards));
+                        break;
+                    }
+                case GameMessage.Summoned:
+                case GameMessage.SpSummoned:
+                case GameMessage.FlipSummoned:
+                    EmitBoard(null, false);
                     break;
                 case GameMessage.Attack:
                     {
@@ -1099,10 +1172,34 @@ namespace WindBot.Game
                         _finished++;
                         _seq = 0;
                         _hint = 0;
+                        _chainLink = 0;
                         _brain.Flush(2000);
                         break;
                     }
             }
+        }
+
+        /// <summary>Board snapshot for the spectator: this bot's own DuelState (same masking as a decision snapshot).</summary>
+        private void EmitBoard(string phase, bool chainClosed)
+        {
+            Dictionary<string, object> state = BuildState();
+            if (phase != null && _duel.Turn != 0)
+                state["phase"] = phase;
+            if (chainClosed)
+                state["chain"] = new List<object>(); // the stock chain-end handler clears it after this hook
+            SendEvent("board", D("state", state));
+        }
+
+        private static List<object> ReasonNames(long bits)
+        {
+            // REASON_* values of the engine (ocgcore common.h)
+            long[] masks = { 0x80, 0x40, 0x1, 0x20, 0x2, 0x4000, 0x1000000, 0x8, 0x10 | 0x800, 0x400, 0x20000 };
+            string[] names = { "cost", "effect", "destroy", "battle", "release", "discard", "replace", "material", "summon", "rule", "return" };
+            List<object> list = new List<object>();
+            for (int i = 0; i < masks.Length; i++)
+                if ((bits & masks[i]) != 0)
+                    list.Add(names[i]);
+            return list;
         }
 
         private int KnownFaceUpCode(Loc l)
