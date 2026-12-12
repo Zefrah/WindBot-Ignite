@@ -226,7 +226,7 @@ namespace WindBot.Game
 
         private void OnChangeSide(BinaryReader packet)
         {
-            ArenaDeck.Sided(Deck); // ygo-llm-arena: side-deck phase reached, list reported (Game/ArenaDeck.cs)
+            ArenaSide.Apply(Deck); // ygo-llm-arena: side-deck phase: brain sides (brain mode), list reported (Game/ArenaSide.cs)
             BinaryWriter deck = GamePacketFactory.Create(CtosMessage.UpdateDeck);
             deck.Write(Deck.Cards.Count + Deck.ExtraCards.Count);
             deck.Write(Deck.SideCards.Count);

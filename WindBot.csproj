@@ -103,6 +103,7 @@
     <Compile Include="Game\ArenaDeck.cs" />
     <Compile Include="Game\ArenaGuard.cs" />
     <Compile Include="Game\ArenaRoom.cs" />
+    <Compile Include="Game\ArenaSide.cs" />
     <Compile Include="Game\BrainClient.cs" />
     <Compile Include="Game\LlmGameAI.cs" />
     <Compile Include="Game\GameClient.cs" />
